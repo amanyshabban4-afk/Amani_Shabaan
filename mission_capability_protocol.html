@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MISSION: Capability Protocol</title>
+<style>
+:root{
+  --bg:#05070b; --panel:#0d1118; --panel2:#141a24; --text:#f5f7fa; --muted:#9aa6b2;
+  --red:#ff3b3b; --amber:#ffb020; --green:#41d67c; --cyan:#42d9ff; --line:rgba(255,255,255,.09);
+}
+*{box-sizing:border-box}
+body{margin:0;background:
+radial-gradient(circle at 15% 10%,rgba(255,59,59,.12),transparent 30%),
+radial-gradient(circle at 85% 90%,rgba(66,217,255,.10),transparent 28%),
+var(--bg);color:var(--text);font-family:"Segoe UI",Tahoma,Arial,sans-serif;min-height:100vh;overflow-x:hidden}
+.noise{position:fixed;inset:0;pointer-events:none;opacity:.05;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.95' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.65'/%3E%3C/svg%3E")}
+.app{max-width:1200px;margin:auto;padding:22px}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 16px;border:1px solid var(--line);background:rgba(13,17,24,.86);backdrop-filter:blur(10px);border-radius:16px;position:sticky;top:10px;z-index:20}
+.brand{display:flex;align-items:center;gap:12px}
+.badge{width:46px;height:46px;border-radius:50%;border:2px solid var(--red);display:grid;place-items:center;font-weight:900;color:var(--red);box-shadow:0 0 24px rgba(255,59,59,.22)}
+.small{font-size:13px;color:var(--muted)}
+.status{font-size:13px;color:var(--muted)}
+.progress{width:220px;height:8px;background:#090d13;border-radius:999px;overflow:hidden;border:1px solid var(--line)}
+.progress span{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--red),var(--amber),var(--green));transition:.4s}
+.screen{display:none;min-height:calc(100vh - 110px);padding:50px 0}
+.screen.active{display:block}
+.center{max-width:900px;margin:auto;text-align:center}
+.kicker{letter-spacing:.18em;color:var(--red);font-weight:800;font-size:13px}
+h1{font-size:clamp(40px,7vw,84px);line-height:1.02;margin:12px 0 18px}
+h2{font-size:32px;margin:0 0 14px}
+.lead{font-size:20px;line-height:1.8;color:var(--muted)}
+.btn{border:none;border-radius:12px;padding:14px 22px;font-weight:800;font-size:16px;cursor:pointer;transition:.22s}
+.btn-primary{background:var(--red);color:white;box-shadow:0 0 24px rgba(255,59,59,.22)}
+.btn-primary:hover{transform:translateY(-2px);filter:brightness(1.08)}
+.btn-dark{background:#111723;color:var(--text);border:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:18px}
+.card{background:linear-gradient(180deg,rgba(20,26,36,.96),rgba(13,17,24,.96));border:1px solid var(--line);border-radius:18px;padding:20px}
+.main{grid-column:span 8}.side{grid-column:span 4}
+.video{position:relative;min-height:430px;display:grid;place-items:center;overflow:hidden;background:
+linear-gradient(rgba(3,5,8,.4),rgba(3,5,8,.78)),
+repeating-linear-gradient(0deg,rgba(255,255,255,.04) 0 1px,transparent 1px 4px),
+radial-gradient(circle at center,rgba(255,59,59,.16),transparent 45%),#070a10}
+.video:before{content:"SECURE CHANNEL";position:absolute;top:16px;right:18px;color:var(--red);font-size:12px;letter-spacing:.15em}
+.timer{font-family:Consolas,monospace;font-size:90px;color:var(--red);text-shadow:0 0 24px rgba(255,59,59,.6);margin:10px 0}
+.brief{max-width:680px;padding:20px}
+.type{font-family:Consolas,monospace;color:#dce6ef;line-height:1.9;text-align:right;min-height:140px}
+.choice-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:18px}
+.choice{padding:18px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.03);cursor:pointer;text-align:center;transition:.2s}
+.choice:hover{border-color:rgba(255,59,59,.55);transform:translateY(-2px)}
+.choice.selected{border-color:var(--red);background:rgba(255,59,59,.08)}
+.icon{font-size:34px}
+.task{padding:16px;border-radius:14px;background:rgba(255,255,255,.03);border:1px solid var(--line);margin-bottom:12px;cursor:pointer}
+.task.open{border-color:rgba(66,217,255,.5);background:rgba(66,217,255,.06)}
+.task .details{display:none;color:var(--muted);line-height:1.7;margin-top:8px}.task.open .details{display:block}
+.codebox{display:flex;gap:10px;justify-content:center;margin:20px 0}
+.codebox input{width:66px;height:66px;text-align:center;font-size:28px;background:#080c12;color:var(--text);border:1px solid var(--line);border-radius:12px}
+.feedback{display:none;padding:14px;border-radius:12px;margin-top:14px;line-height:1.7}
+.feedback.show{display:block}.ok{background:rgba(65,214,124,.09);border:1px solid rgba(65,214,124,.35)}.bad{background:rgba(255,59,59,.09);border:1px solid rgba(255,59,59,.35)}
+.radar{width:220px;height:220px;border-radius:50%;margin:auto;border:1px solid rgba(65,214,124,.35);position:relative;background:
+radial-gradient(circle,transparent 0 30%,rgba(65,214,124,.18) 31% 32%,transparent 33% 60%,rgba(65,214,124,.18) 61% 62%,transparent 63%),
+linear-gradient(90deg,transparent 49.5%,rgba(65,214,124,.22) 50%,transparent 50.5%),
+linear-gradient(0deg,transparent 49.5%,rgba(65,214,124,.22) 50%,transparent 50.5%)}
+.radar:after{content:"";position:absolute;inset:50% 50% auto auto;width:50%;height:2px;background:linear-gradient(90deg,var(--green),transparent);transform-origin:left center;animation:sweep 3s linear infinite}
+@keyframes sweep{to{transform:rotate(360deg)}}
+.final-mark{display:inline-block;border:3px solid var(--green);color:var(--green);padding:12px 18px;border-radius:10px;transform:rotate(-3deg);font-weight:900;font-size:24px;margin:18px 0}
+@media(max-width:850px){.main,.side{grid-column:span 12}.choice-grid{grid-template-columns:1fr}.topbar{position:static}.progress{width:130px}.timer{font-size:64px}}
+</style>
+</head>
+<body>
+<div class="noise"></div>
+<div class="app">
+  <div class="topbar">
+    <div class="brand">
+      <div class="badge">CP</div>
+      <div><strong>CAPABILITY PROTOCOL</strong><div class="small">عملية سرية لتكوين Learning Professional</div></div>
+    </div>
+    <div>
+      <div class="small">MISSION PROGRESS</div>
+      <div class="progress"><span id="bar"></span></div>
+    </div>
+    <div class="status" id="status">القناة مشفّرة</div>
+  </div>
+
+  <section class="screen active" id="s1">
+    <div class="center">
+      <div class="kicker">INCOMING ENCRYPTED MESSAGE</div>
+      <h1>هذه الرسالة ستختفي خلال 10 ثوانٍ.</h1>
+      <p class="lead">تم اختراق ملف الكفاءات المهنية. إذا لم تستعد بروتوكول القرار، ستتحول كل مشكلة أداء إلى دورة تدريبية… حتى لو لم تكن المشكلة تدريبًا أصلًا.</p>
+      <button class="btn btn-primary" onclick="go(2);startBriefing()">تشغيل الرسالة</button>
+    </div>
+  </section>
+
+  <section class="screen" id="s2">
+    <div class="grid">
+      <div class="card main video">
+        <div class="brief">
+          <div class="kicker">MISSION BRIEFING</div>
+          <div class="timer" id="timer">10</div>
+          <div class="type" id="briefText"></div>
+          <button class="btn btn-primary" id="acceptBtn" style="display:none" onclick="go(3)">أقبل المهمة</button>
+        </div>
+      </div>
+      <div class="card side">
+        <div class="radar"></div>
+        <h3>الهدف</h3>
+        <p class="small">استعادة 3 أجزاء من البروتوكول:</p>
+        <p>① Evidence<br>② Judgment<br>③ Action</p>
+        <p class="small">كل جزء يفتح مستوى جديدًا.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="s3">
+    <div class="center">
+      <div class="kicker">CHOOSE YOUR OPERATIVE PROFILE</div>
+      <h2>قبل الدخول… كيف تتعاملين مع المشكلة؟</h2>
+      <div class="choice-grid">
+        <div class="choice" onclick="pickGear(this,'fast')"><div class="icon">⚡</div><strong>الحل الأسرع</strong><div class="small">ابدئي بإنتاج دورة فورًا.</div></div>
+        <div class="choice" onclick="pickGear(this,'data')"><div class="icon">📡</div><strong>قارئ الأدلة</strong><div class="small">اجمعي بيانات قبل الحل.</div></div>
+        <div class="choice" onclick="pickGear(this,'people')"><div class="icon">🎧</div><strong>مستمع الميدان</strong><div class="small">ابدئي بأصوات الموظفين.</div></div>
+      </div>
+      <div id="gearFeedback" class="feedback"></div>
+      <button class="btn btn-primary" style="margin-top:18px" onclick="confirmGear()">تأكيد الهوية</button>
+    </div>
+  </section>
+
+  <section class="screen" id="s4">
+    <div class="grid">
+      <div class="card main">
+        <div class="kicker">LEVEL 01 — RECOVER THE EVIDENCE</div>
+        <h2>انخفاض الأداء 27%</h2>
+        <p class="lead" style="font-size:17px">الإدارة طلبت دورة عاجلة. افتحي 3 ملفات لتحديد ما إذا كان التدريب هو الحل فعلًا.</p>
+
+        <div class="task" onclick="openTask(this,1)">
+          <strong>📄 ملف النظام</strong>
+          <div class="details">بدأ الانخفاض بعد تحديث جديد، والزر الأساسي يختفي في بعض الأجهزة.</div>
+        </div>
+        <div class="task" onclick="openTask(this,2)">
+          <strong>🎧 تسجيل موظف</strong>
+          <div class="details">"أنا عارف الخطوات، لكن لما الزر يختفي بكمّل يدوي علشان ألحق الهدف."</div>
+        </div>
+        <div class="task" onclick="openTask(this,3)">
+          <strong>📊 نتائج التقييم</strong>
+          <div class="details">88% اجتازوا اختبار المعرفة بعد الشرح السابق.</div>
+        </div>
+        <div class="task" onclick="openTask(this,4)">
+          <strong>💬 رسالة المدير</strong>
+          <div class="details">"لا وقت لإصلاح النظام. أريد تدريبًا هذا الأسبوع."</div>
+        </div>
+      </div>
+      <div class="card side">
+        <h3>بروتوكول الأدلة</h3>
+        <p class="small">افتحي 3 ملفات على الأقل.</p>
+        <div class="progress"><span id="evidenceBar"></span></div>
+        <button class="btn btn-primary" style="width:100%;margin-top:18px" onclick="checkEvidence()">فك التشفير</button>
+        <div id="evidenceFeedback" class="feedback"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="s5">
+    <div class="center">
+      <div class="kicker">LEVEL 02 — DECODE PROFESSIONAL JUDGMENT</div>
+      <h2>أدخلي كود القرار</h2>
+      <p class="lead" style="font-size:17px">رتّبي المنطق الصحيح: ابدئي من المشكلة، ثم السبب، ثم الحل.</p>
+      <div class="codebox">
+        <input maxlength="1" id="c1">
+        <input maxlength="1" id="c2">
+        <input maxlength="1" id="c3">
+      </div>
+      <p class="small">التلميح: 1 = المشكلة، 2 = السبب، 3 = الحل</p>
+      <button class="btn btn-primary" onclick="decode()">فك الكود</button>
+      <div id="codeFeedback" class="feedback"></div>
+    </div>
+  </section>
+
+  <section class="screen" id="s6">
+    <div class="center">
+      <div class="kicker">FINAL LEVEL — CHOOSE THE ACTION</div>
+      <h2>القرار النهائي</h2>
+      <div class="choice-grid">
+        <div class="choice" onclick="pickAction(this,'course')"><div class="icon">🎓</div><strong>إطلاق دورة كاملة</strong><div class="small">لأن الأداء انخفض.</div></div>
+        <div class="choice" onclick="pickAction(this,'fix')"><div class="icon">🛠️</div><strong>إزالة عائق النظام</strong><div class="small">ثم دعم قصير وموجّه عند الحاجة.</div></div>
+        <div class="choice" onclick="pickAction(this,'warn')"><div class="icon">📣</div><strong>إرسال تنبيه للموظفين</strong><div class="small">للتذكير بالالتزام.</div></div>
+      </div>
+      <button class="btn btn-primary" style="margin-top:18px" onclick="finalAction()">تنفيذ القرار</button>
+      <div id="actionFeedback" class="feedback"></div>
+    </div>
+  </section>
+
+  <section class="screen" id="s7">
+    <div class="center">
+      <div class="kicker">MISSION COMPLETE</div>
+      <h1>تم استعادة بروتوكول الاحتراف.</h1>
+      <div class="final-mark">LEARNING PROFESSIONAL: VERIFIED</div>
+      <p class="lead">أنتِ لم تهربي من غرفة. أنتِ خرجتِ من طريقة التفكير السريعة إلى الحكم المهني: Evidence → Judgment → Action.</p>
+      <button class="btn btn-primary" onclick="restart()">إعادة المهمة</button>
+    </div>
+  </section>
+</div>
+
+<script>
+let gear=null, action=null, opened=new Set(), briefTimer=null;
+
+function beep(freq=420,dur=.08){
+  try{
+    const C=window.AudioContext||window.webkitAudioContext, ctx=new C(), o=ctx.createOscillator(), g=ctx.createGain();
+    o.connect(g);g.connect(ctx.destination);o.frequency.value=freq;g.gain.value=.03;o.start();
+    setTimeout(()=>{o.stop();ctx.close()},dur*1000);
+  }catch(e){}
+}
+function go(n){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  document.getElementById('s'+n).classList.add('active');
+  const p=[0,10,25,45,65,85,100][n-1]||0;
+  document.getElementById('bar').style.width=p+'%';
+  document.getElementById('status').textContent=n===7?'المهمة مكتملة':'القناة مشفّرة';
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+function startBriefing(){
+  let t=10; const timer=document.getElementById('timer'); const text=document.getElementById('briefText');
+  const msg='تم اختراق ملف الكفاءات المهنية. الإدارة بدأت تطلب تدريبًا لكل مشكلة أداء. مهمتك: استعادة بروتوكول القرار قبل اعتماد الحل الخاطئ.';
+  text.textContent=''; let i=0;
+  const typer=setInterval(()=>{text.textContent+=msg[i++]||''; if(i>msg.length)clearInterval(typer)},35);
+  clearInterval(briefTimer);
+  briefTimer=setInterval(()=>{t--;timer.textContent=t;beep(520-t*18,.05);if(t<=0){clearInterval(briefTimer);timer.textContent='00';document.getElementById('acceptBtn').style.display='inline-block'}},1000);
+}
+function pickGear(el,val){document.querySelectorAll('#s3 .choice').forEach(x=>x.classList.remove('selected'));el.classList.add('selected');gear=val;beep(620,.06)}
+function confirmGear(){
+  const f=document.getElementById('gearFeedback');
+  if(!gear){f.className='feedback bad show';f.textContent='اختاري هويتك أولًا.';return}
+  f.className='feedback ok show';
+  f.textContent=gear==='fast'?'هوية سريعة… لكنها خطرة. المهمة ستكشف لكِ لماذا.':'اختيار مهني قوي. الدخول مسموح.';
+  setTimeout(()=>go(4),900)
+}
+function openTask(el,id){el.classList.toggle('open'); if(el.classList.contains('open'))opened.add(id);else opened.delete(id);document.getElementById('evidenceBar').style.width=Math.min(opened.size*25,100)+'%';beep(460,.05)}
+function checkEvidence(){
+  const f=document.getElementById('evidenceFeedback');
+  if(opened.size<3){f.className='feedback bad show';f.textContent='البيانات غير كافية. افتحي 3 ملفات على الأقل.';return}
+  f.className='feedback ok show';f.textContent='تم استعادة جزء Evidence. المشكلة ليست نقص معرفة فقط.';setTimeout(()=>go(5),900)
+}
+function decode(){
+  const code=[c1.value,c2.value,c3.value].join('');
+  const f=document.getElementById('codeFeedback');
+  if(code==='123'){f.className='feedback ok show';f.textContent='تم استعادة جزء Judgment.';setTimeout(()=>go(6),900)}
+  else{f.className='feedback bad show';f.textContent='ترتيب غير مهني. لا تبدئي من الحل.'}
+}
+function pickAction(el,val){document.querySelectorAll('#s6 .choice').forEach(x=>x.classList.remove('selected'));el.classList.add('selected');action=val;beep(680,.06)}
+function finalAction(){
+  const f=document.getElementById('actionFeedback');
+  if(!action){f.className='feedback bad show';f.textContent='اختاري قرارًا.';return}
+  if(action==='fix'){f.className='feedback ok show';f.textContent='تمت استعادة جزء Action. القرار يعالج السبب الحقيقي.';setTimeout(()=>go(7),1000)}
+  else{f.className='feedback bad show';f.textContent='القرار لا يعالج العائق الأساسي. راجعي الأدلة.'}
+}
+function restart(){
+  gear=null;action=null;opened.clear();
+  document.querySelectorAll('.choice,.task').forEach(x=>x.classList.remove('selected','open'));
+  document.querySelectorAll('.feedback').forEach(x=>x.className='feedback');
+  document.getElementById('evidenceBar').style.width='0%';
+  ['c1','c2','c3'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('acceptBtn').style.display='none';
+  go(1)
+}
+</script>
+</body>
+</html>
