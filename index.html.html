@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Note App_ 1 Bar_Line</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        body { font-family: Tahoma, sans-serif; background: url('background.png') no-repeat center center fixed; background-size: cover; text-align: center; padding: 20px; }
+        .toolbar { background: #fff; padding: 20px; border-radius: 15px; box-shadow: 0 5px 15px rgba(0,0,0,0.1); display: inline-block; margin: 40px 20px 0; }
+        .source-note { cursor: grab; display: inline-block; user-select: none; width: 55px; }
+        .source-note:active { cursor: grabbing; transform: scale(1.05); }
+        .source-note, .dropped-note { -webkit-tap-highlight-color: transparent; outline: none !important; }
+        .source-note:focus, .dropped-note:focus, .source-note::selection, .dropped-note::selection { outline: none !important; background: transparent !important; }
+        #staff-wrapper { background: transparent; width: 90%; max-width: 1000px; height: 150px; margin: 160px auto 0; display: flex; align-items: center; justify-content: flex-start; flex-direction: row-reverse; overflow-x: auto; position: relative; padding-right: 20px; padding-left: 90px; }
+        .treble-clef { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 40px; height: auto; z-index: 2; pointer-events: none; }
+        .time-signature { position: absolute; left: 60px; top: 50%; transform: translateY(-50%); width: 40px; z-index: 2; pointer-events: none; }
+        .staff-line { position: absolute; width: max-content; min-width: 100%; height: 2px; background: #000; top: 50%; left: 0; z-index: 0; pointer-events: none; }
+        .dropped-note { width: 55px; margin-left: 15px; z-index: 2; position: relative; top: -11px; cursor: pointer; transition: 0.15s; flex-shrink: 0; }
+        .dropped-note.playing-now { transform: scale(1.35); filter: drop-shadow(0 0 15px #FFDE21) brightness(1.3); }
+        .bar-line { width: 18px; height: auto; margin-left: 15px; z-index: 1; position: relative; flex-shrink: 0; -webkit-tap-highlight-color: transparent; outline: none !important; user-select: none; }
+        .final-bar-line { width: 30px; height: 80px; margin-left: 15px; z-index: 1; position: relative; flex-shrink: 0; -webkit-tap-highlight-color: transparent; outline: none !important; user-select: none; object-fit: contain; }
+        .bar-line:focus, .bar-line::selection { outline: none !important; background: transparent !important; }
+        .playback-indicator { position: absolute; width: 55px; height: 100px; background: rgba(255, 222, 33, 0.3); top: 15px; left: 0; z-index: 1; display: none; border-radius: 8px; transition: left 0.1s linear; }
+        .controls { margin: 40px 0 25px 0; display: flex; justify-content: center; gap: 10px; }
+        button { background: transparent; border: none; cursor: pointer; padding: 6px; outline: none !important; -webkit-tap-highlight-color: transparent; user-select: none; }
+        button:focus, button:active { outline: none !important; }
+        button img { height: 44px; vertical-align: middle; transition: 0.12s; -webkit-tap-highlight-color: transparent; outline: none !important; user-select: none; pointer-events: none; }
+        .btn-play img { width: 240px; height: 92px; }
+        .btn-record img { width: 327px; height: 92px; }
+        .btn-export img { width: 329px; height: 92px; }
+        .btn-clear img { width: 275px; height: 92px; }
+        button img:focus, button img::selection { outline: none !important; background: transparent !important; }
+        button:hover img { transform: scale(1.05); }
+        * { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+        .bar-line, .time-signature, button img, .dropped-note { -webkit-user-drag: none; user-select: none; }
+    </style>
+</head>
+<body>
+    <div id="staff-wrapper" ondrop="drop(event)" ondragover="allowDrop(event)">
+        <img src="treble_clef.png" class="treble-clef">
+        <img src="4-4.png" class="time-signature">
+        <div class="staff-line"></div>
+        <div class="playback-indicator" id="playback-indicator"></div>
+    </div>
+    <div class="toolbar">
+        <img src="note.png" class="source-note" draggable="true" ondragstart="drag(event)">
+    </div>
+    <div class="controls">
+        <button class="btn-play" onclick="playSequence(false)"><img src="play_btn.png" alt="play"></button>
+        <button class="btn-record" onclick="downloadComposition()"><img src="download_btn.png" alt="download"></button>
+        <button class="btn-export" onclick="exportImage()"><img src="img_download.png" alt="export"></button>
+        <button class="btn-clear" onclick="location.reload()"><img src="reset_btn.png" alt="reset"></button>
+    </div>
+
+    <script>
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        let audioBuffer = null, beatCounter = 0, barLineCounter = 0, chunks = [], isRecording = false, isPlaying = false, currentOscs = [], timeouts = [];
+        const dest = audioCtx.createMediaStreamDestination();
+        let mediaRecorder;
+
+        // إنشاء صوت بشكل برمجي (بدون الحاجة لملف خارجي)
+        function createToneBuffer(frequency = 440, duration = 0.5) {
+            const sampleRate = audioCtx.sampleRate;
+            const samples = sampleRate * duration;
+            const buffer = audioCtx.createBuffer(1, samples, sampleRate);
+            const data = buffer.getChannelData(0);
+            
+            for (let i = 0; i < samples; i++) {
+                data[i] = Math.sin(2 * Math.PI * frequency * (i / sampleRate));
+            }
+            return buffer;
+        }
+        
+        // تحميل الصوت - حتى بدون ملف خارجي
+        async function initAudio() {
+            try {
+                // جرب تحميل من ملف أولاً
+                const response = await fetch('./sound.wav.wav', { mode: 'cors', credentials: 'omit' }).catch(() => null);
+                if (response && response.ok) {
+                    const ab = await response.arrayBuffer();
+                    audioBuffer = await audioCtx.decodeAudioData(ab);
+                    console.log('Audio loaded successfully from file!');
+                    return;
+                }
+            } catch(e) {
+                console.warn('Could not load from file:', e);
+            }
+            
+            // إذا فشل التحميل، أنشئ صوت برمجياً
+            audioBuffer = createToneBuffer(440, 0.4);
+            console.log('Audio created programmatically');
+        }
+        
+        initAudio().catch(e => {
+            console.error('Audio initialization failed:', e);
+        });
+
+        function allowDrop(ev) { ev.preventDefault(); }
+        function drag(ev) { 
+            if (audioCtx.state === 'suspended') audioCtx.resume(); 
+            ev.dataTransfer.setData("text", "note");
+            ev.target.style.outline = 'none';
+            window.getSelection().removeAllRanges();
+        }
+
+        function drop(ev) {
+            ev.preventDefault();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            if (ev.dataTransfer.getData("text") !== 'note') return;
+            window.getSelection().removeAllRanges();
+            const clone = document.querySelector('.source-note').cloneNode(true);
+            clone.className = 'dropped-note';
+            clone.draggable = false;
+            clone.style.outline = 'none';
+            document.getElementById('staff-wrapper').appendChild(clone);
+            if (++beatCounter === 4) {
+                barLineCounter++;
+                const bar = document.createElement('img');
+                if (barLineCounter % 4 === 0) {
+                    bar.src = 'حاجز نهائي.png';
+                    bar.className = 'final-bar-line';
+                    bar.onerror = () => console.error('خطأ: لم يتم العثور على حاجز نهائي.png');
+                } else {
+                    bar.src = 'Bar Line.png';
+                    bar.className = 'bar-line';
+                }
+                bar.style.outline = 'none';
+                bar.draggable = false;
+                bar.setAttribute('tabindex', '-1');
+                document.getElementById('staff-wrapper').appendChild(bar);
+                beatCounter = 0;
+            }
+            updateStaffLineWidth();
+        }
+
+        function updateStaffLineWidth() {
+            const wrapper = document.getElementById('staff-wrapper');
+            document.querySelector('.staff-line').style.width = wrapper.scrollWidth + 'px';
+        }
+
+        function playTone(t, d, silent = false) {
+            if (!audioBuffer) {
+                console.warn('Audio not loaded - please open this file using Live Server or HTTP Server');
+                return;
+            }
+            const src = audioCtx.createBufferSource();
+            const g = audioCtx.createGain();
+            src.buffer = audioBuffer;
+            src.connect(g);
+            if (!silent) g.connect(audioCtx.destination);
+            if (mediaRecorder && isRecording) g.connect(dest);
+            src.start(t); g.gain.setValueAtTime(0.5, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + d);
+            src.stop(t + d);
+            currentOscs.push(src);
+        }
+
+        function playSequence(record) {
+            if (isPlaying) return stopPlayback();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const notes = document.querySelectorAll('.dropped-note');
+            if (!notes.length) return alert("ضعي نوتات أولاً!");
+            const wrapper = document.getElementById('staff-wrapper');
+            wrapper.scrollLeft = 0; isPlaying = true; updatePlayButton();
+            const ind = document.getElementById('playback-indicator');
+            ind.style.display = 'block'; ind.style.left = '20px';
+            const now = audioCtx.currentTime; let offset = 0;
+
+            if (record) {
+                chunks = [];
+                mediaRecorder = new MediaRecorder(dest.stream);
+                mediaRecorder.ondataavailable = e => chunks.push(e.data);
+                mediaRecorder.onstop = exportAudio;
+                isRecording = true; mediaRecorder.start();
+            }
+
+            notes.forEach((n) => {
+                const t = now + offset;
+                playTone(t, 0.4);
+                const tid = setTimeout(() => {
+                    n.classList.add('playing-now');
+                    ind.style.left = n.offsetLeft + 'px';
+                    if (n.offsetLeft > wrapper.scrollLeft + wrapper.clientWidth - 100) {
+                        wrapper.scrollTo({ left: n.offsetLeft - wrapper.clientWidth / 2, behavior: 'smooth' });
+                    }
+                    timeouts.push(setTimeout(() => n.classList.remove('playing-now'), 400));
+                }, offset * 1000);
+                timeouts.push(tid);
+                offset += 0.5;
+            });
+
+            const endId = setTimeout(() => {
+                if (record) { mediaRecorder.stop(); isRecording = false; }
+                stopPlayback();
+            }, (offset + 0.5) * 1000);
+            timeouts.push(endId);
+        }
+
+        function stopPlayback() {
+            isPlaying = false; updatePlayButton();
+            document.getElementById('playback-indicator').style.display = 'none';
+            currentOscs.forEach(o => { try { o.stop(); } catch(e) {} });
+            currentOscs = [];
+            timeouts.forEach(clearTimeout);
+            timeouts = [];
+            document.querySelectorAll('.dropped-note').forEach(n => n.classList.remove('playing-now'));
+        }
+
+        function updatePlayButton() {
+            document.querySelector('.btn-play img').src = isPlaying ? 'stop_btn.png' : 'play_btn.png';
+        }
+
+        function exportAudio() {
+            const url = URL.createObjectURL(new Blob(chunks, { type: 'audio/wav' }));
+            const a = document.createElement('a');
+            a.href = url; a.download = 'my-composition.wav'; a.click();
+        }
+
+        function exportImage() {
+            const wrapper = document.getElementById('staff-wrapper');
+            if (!wrapper.querySelector('.dropped-note')) return alert('ضعي نوتات أولاً!');
+            
+            // استخدم Canvas API مباشرة دائماً
+            exportWithCanvas();
+        }
+        
+        function exportWithHtml2Canvas() {
+            const wrapper = document.getElementById('staff-wrapper');
+            const originalScrollLeft = wrapper.scrollLeft;
+            const originalOverflow = wrapper.style.overflow;
+            const originalWidth = wrapper.style.width;
+            const originalMaxWidth = wrapper.style.maxWidth;
+            const originalHeight = wrapper.style.height;
+            const originalFlexWrap = wrapper.style.flexWrap;
+            const originalOpacity = wrapper.style.opacity;
+            const originalTransition = wrapper.style.transition;
+            
+            // إخفاء التغييرات عن المستخدم
+            wrapper.style.opacity = '0';
+            wrapper.style.transition = 'none';
+            
+            let totalWidth = 0;
+            wrapper.querySelectorAll('.dropped-note, .bar-line, .final-bar-line').forEach(el => {
+                totalWidth += el.offsetWidth + 15;
+            });
+            totalWidth += 100;
+            
+            wrapper.style.overflow = 'visible';
+            wrapper.style.width = totalWidth + 'px';
+            wrapper.style.maxWidth = 'none';
+            wrapper.style.height = 'auto';
+            wrapper.style.minHeight = '150px';
+            wrapper.style.flexWrap = 'nowrap';
+            wrapper.scrollLeft = 0;
+            
+            setTimeout(() => {
+                // إظهار الـ wrapper مؤقتاً للتصوير فقط
+                wrapper.style.opacity = '1';
+                
+                setTimeout(() => {
+                    html2canvas(wrapper, { 
+                        backgroundColor: '#ffffff', 
+                        scale: 2,
+                        allowTaint: true,
+                        useCORS: true,
+                        logging: false,
+                        windowHeight: wrapper.scrollHeight,
+                        windowWidth: wrapper.scrollWidth,
+                        ignoreElements: (element) => {
+                            return element.classList && element.classList.contains('controls');
+                        }
+                    }).then(c => {
+                        const l = document.createElement('a');
+                        l.href = c.toDataURL('image/png'); 
+                        l.download = 'my-composition.png'; 
+                        l.click();
+                        resetWrapper();
+                    }).catch(err => {
+                        console.error('html2canvas error:', err);
+                        resetWrapper();
+                        // استخدم Canvas كبديل عند الفشل
+                        exportWithCanvas();
+                    });
+                }, 50);
+            }, 10);
+            
+            function resetWrapper() {
+                wrapper.style.overflow = originalOverflow;
+                wrapper.style.width = originalWidth;
+                wrapper.style.maxWidth = originalMaxWidth;
+                wrapper.style.height = originalHeight;
+                wrapper.style.flexWrap = originalFlexWrap;
+                wrapper.style.opacity = originalOpacity;
+                wrapper.style.transition = originalTransition;
+                wrapper.scrollLeft = originalScrollLeft;
+            }
+        }
+        
+        function exportWithCanvas() {
+            const wrapper = document.getElementById('staff-wrapper');
+            const allElements = [];
+            
+            // جمع كل العناصر بالترتيب
+            const children = wrapper.children;
+            for (let i = 0; i < children.length; i++) {
+                const node = children[i];
+                if (node.classList && (node.classList.contains('dropped-note') || 
+                    node.classList.contains('bar-line') || 
+                    node.classList.contains('final-bar-line'))) {
+                    allElements.push(node);
+                }
+            }
+            
+            if (allElements.length === 0) {
+                alert('لا توجد نوتات لحفظها');
+                return;
+            }
+            
+            // احصل على صورة treble clef والتوقيع الموسيقي من الصفحة
+            const trebleClefImg = wrapper.querySelector('.treble-clef');
+            const timeSignatureImg = wrapper.querySelector('.time-signature');
+            
+            // حساب العرض الكامل بناءً على العناصر الفعلية
+            let totalWidth = 0;
+            allElements.forEach(el => {
+                totalWidth += el.offsetWidth + 15;
+            });
+            totalWidth += 120;
+            
+            const height = 220;
+            
+            // إنشاء Canvas
+            const canvas = document.createElement('canvas');
+            canvas.width = totalWidth * 2;
+            canvas.height = height * 2;
+            const ctx = canvas.getContext('2d');
+            ctx.scale(2, 2);
+            
+            // خلفية بيضاء
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, totalWidth, height);
+            
+            // رسم الخط الموسيقي
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(50, height / 2);
+            ctx.lineTo(totalWidth - 20, height / 2);
+            ctx.stroke();
+            
+            // رسم treble clef من الصورة الفعلية
+            if (trebleClefImg && trebleClefImg.complete && trebleClefImg.naturalWidth > 0) {
+                try {
+                    const tcWidth = trebleClefImg.offsetWidth || 40;
+                    const tcHeight = tcWidth * 2.5; // نسبة الطول للعرض
+                    ctx.drawImage(trebleClefImg, 10, height / 2 - tcHeight / 2, tcWidth, tcHeight);
+                } catch(e) {
+                    console.error('Error drawing treble clef');
+                }
+            }
+            
+            // رسم التوقيع الموسيقي من الصورة الفعلية
+            if (timeSignatureImg && timeSignatureImg.complete && timeSignatureImg.naturalWidth > 0) {
+                try {
+                    const tsWidth = timeSignatureImg.offsetWidth || 40;
+                    const tsHeight = tsWidth * 1.5;
+                    ctx.drawImage(timeSignatureImg, 55, height / 2 - tsHeight / 2, tsWidth, tsHeight);
+                } catch(e) {
+                    console.error('Error drawing time signature');
+                }
+            }
+            
+            let xPos = 110;
+            
+            // رسم النوتات والحواجز
+            allElements.forEach((el) => {
+                if (el.classList.contains('dropped-note')) {
+                    // رسم صورة النوتة الفعلية من الصفحة بحجمها الفعلي
+                    if (el.src && el.complete && el.naturalWidth > 0) {
+                        try {
+                            const noteWidth = el.offsetWidth;
+                            const noteHeight = el.offsetHeight;
+                            ctx.drawImage(el, xPos - noteWidth / 2, height / 2 - noteHeight / 2 - 11, noteWidth, noteHeight);
+                        } catch(e) {
+                            console.error('Error drawing note');
+                        }
+                    }
+                    xPos += el.offsetWidth + 15;
+                } else if (el.classList.contains('final-bar-line')) {
+                    // رسم صورة الحاجز النهائي بنفس طول الحاجز العادي
+                    if (el.src && el.complete && el.naturalWidth > 0) {
+                        try {
+                            const barWidth = el.offsetWidth;
+                            const barHeight = 80; // نفس طول الحاجز العادي
+                            ctx.drawImage(el, xPos - barWidth / 2, height / 2 - barHeight / 2, barWidth, barHeight);
+                        } catch(e) {
+                            console.error('Error drawing final bar line');
+                        }
+                    }
+                    xPos += el.offsetWidth + 15;
+                } else if (el.classList.contains('bar-line')) {
+                    // رسم صورة الحاجز العادي بحجمها الفعلي
+                    if (el.src && el.complete && el.naturalWidth > 0) {
+                        try {
+                            const barWidth = el.offsetWidth;
+                            const barHeight = el.offsetHeight;
+                            ctx.drawImage(el, xPos - barWidth / 2, height / 2 - barHeight / 2, barWidth, barHeight);
+                        } catch(e) {
+                            console.error('Error drawing bar line');
+                        }
+                    }
+                    xPos += el.offsetWidth + 15;
+                }
+            });
+            
+            // تحميل الصورة
+            downloadCanvasImage(canvas);
+        }
+        
+        function downloadCanvasImage(canvas) {
+            // محاولة استخدام blob للحصول على جودة أفضل
+            if (canvas.toBlob) {
+                canvas.toBlob(blob => {
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.download = 'my-composition.png';
+                    link.href = url;
+                    document.body.appendChild(link);
+                    link.click();
+                    setTimeout(() => {
+                        document.body.removeChild(link);
+                        URL.revokeObjectURL(url);
+                    }, 100);
+                }, 'image/png', 0.95);
+            } else {
+                // fallback للمتصفحات القديمة
+                const dataURL = canvas.toDataURL('image/png');
+                const link = document.createElement('a');
+                link.download = 'my-composition.png';
+                link.href = dataURL;
+                document.body.appendChild(link);
+                link.click();
+                setTimeout(() => {
+                    document.body.removeChild(link);
+                }, 100);
+            }
+        }
+
+        function downloadComposition() {
+            const notes = document.querySelectorAll('.dropped-note');
+            if (!notes.length) return alert("ضعي نوتات أولاً!");
+            
+            // حساب المدة الإجمالية
+            const duration = notes.length * 0.5 + 0.4;
+            const sampleRate = audioCtx.sampleRate;
+            const offlineCtx = new OfflineAudioContext(2, sampleRate * duration, sampleRate);
+            
+            // تشغيل كل نوتة في OfflineAudioContext
+            let offset = 0;
+            notes.forEach(n => {
+                const src = offlineCtx.createBufferSource();
+                const g = offlineCtx.createGain();
+                src.buffer = audioBuffer;
+                src.connect(g);
+                g.connect(offlineCtx.destination);
+                g.gain.setValueAtTime(0.5, offset);
+                g.gain.exponentialRampToValueAtTime(0.001, offset + 0.4);
+                src.start(offset);
+                src.stop(offset + 0.4);
+                offset += 0.5;
+            });
+            
+            // تحويل البيانات إلى WAV وتحميلها فوراً
+            offlineCtx.startRendering().then(buffer => {
+                const wav = encodeWAV(buffer, sampleRate);
+                const blob = new Blob([wav], { type: 'audio/wav' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'my-composition.wav';
+                a.click();
+                URL.revokeObjectURL(url);
+            });
+        }
+        
+        function encodeWAV(audioBuffer, sampleRate) {
+            const left = audioBuffer.getChannelData(0);
+            const right = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : left;
+            const interleaved = interleave(left, right);
+            const dataView = encodeWAVData(interleaved, sampleRate);
+            return dataView.buffer;
+        }
+        
+        function interleave(left, right) {
+            const length = left.length + right.length;
+            const result = new Float32Array(length);
+            let inputIndex = 0;
+            for (let index = 0; index < length; index += 2) {
+                result[index] = left[inputIndex];
+                result[index + 1] = right[inputIndex];
+                inputIndex++;
+            }
+            return result;
+        }
+        
+        function encodeWAVData(samples, sampleRate) {
+            const buffer = new ArrayBuffer(44 + samples.length * 2);
+            const view = new DataView(buffer);
+            
+            const writeString = (offset, string) => {
+                for (let i = 0; i < string.length; i++) {
+                    view.setUint8(offset + i, string.charCodeAt(i));
+                }
+            };
+            
+            writeString(0, 'RIFF');
+            view.setUint32(4, 36 + samples.length * 2, true);
+            writeString(8, 'WAVE');
+            writeString(12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, 2, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate * 4, true);
+            view.setUint16(32, 4, true);
+            view.setUint16(34, 16, true);
+            writeString(36, 'data');
+            view.setUint32(40, samples.length * 2, true);
+            
+            let offset = 44;
+            for (let i = 0; i < samples.length; i++, offset += 2) {
+                const s = Math.max(-1, Math.min(1, samples[i]));
+                view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+            }
+            
+            return view;
+        }
+    </script>
+</body>
+</html>
